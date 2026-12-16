@@ -1,0 +1,10 @@
+# Cabeceras de seguridad para la web estática (Cloudflare Workers Static Assets).
+# Las respuestas del propio Worker (/login, /callback, /api/*) no pasan por este archivo.
+# style-src-attr 'unsafe-inline': app.js usa style="--i:N" para escalonar animaciones.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' https://spliter.dev; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
