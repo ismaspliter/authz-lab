@@ -40,7 +40,7 @@ const sha256 = async (s: string) => b64url(await crypto.subtle.digest("SHA-256",
 const now = () => Math.floor(Date.now() / 1000);
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
 }
 function redirect(location: string, cookies: string[] = []): Response {
   const h = new Headers({ location, "cache-control": "no-store" });
@@ -105,7 +105,7 @@ export interface IdClaims {
 async function verifyIdToken(env: Env, token: string, nonce?: string, trace?: Trace): Promise<IdClaims | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
-  let header: { alg?: string };
+  let header: { alg?: string; typ?: string };
   let claims: IdClaims;
   try {
     header = JSON.parse(dec.decode(b64urlDecode(parts[0])));
@@ -114,13 +114,17 @@ async function verifyIdToken(env: Env, token: string, nonce?: string, trace?: Tr
     return null;
   }
   if (header.alg !== "ES256") return null;
+  // El IAM Lab firma con la misma clave los códigos (typ "authz-code"), los access tokens
+  // ("at+jwt") y los id_token ("JWT"). Un código de authz-lab tiene iss, aud y sub válidos:
+  // sin esta comprobación se aceptaría como sesión.
+  if (header.typ !== "JWT") return null;
   const { key } = await signingKey(env, trace);
   const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64urlDecode(parts[2]), enc.encode(`${parts[0]}.${parts[1]}`));
   if (!ok) {
     jwksCache = null; // la clave pudo rotar: se recargará en la próxima petición
     return null;
   }
-  if (claims.iss !== issuer(env) || claims.aud !== CLIENT_ID || claims.exp < now()) return null;
+  if (claims.iss !== issuer(env) || claims.aud !== CLIENT_ID || typeof claims.exp !== "number" || claims.exp < now()) return null;
   if (nonce !== undefined && claims.nonce !== nonce) return null;
   return claims;
 }
