@@ -17,8 +17,12 @@ export interface Env {
 }
 
 const CLIENT_ID = "authz-lab";
-const SESSION = "authz_session";
-const TX = "authz_tx";
+// Prefijo __Host-: el navegador solo acepta la cookie si viene de este mismo host, con
+// Secure, Path=/ y sin Domain. Así otro subdominio de spliter.dev no puede fijarla.
+const SESSION = "__Host-authz_session";
+const TX = "__Host-authz_tx";
+// Las respuestas del Worker no pasan por public/_headers: HSTS se pone aquí también.
+const HSTS = "max-age=63072000; includeSubDomains; preload";
 
 // ---------- utilidades ----------
 
@@ -40,10 +44,10 @@ const sha256 = async (s: string) => b64url(await crypto.subtle.digest("SHA-256",
 const now = () => Math.floor(Date.now() / 1000);
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "strict-transport-security": HSTS, ...headers } });
 }
 function redirect(location: string, cookies: string[] = []): Response {
-  const h = new Headers({ location, "cache-control": "no-store" });
+  const h = new Headers({ location, "cache-control": "no-store", "strict-transport-security": HSTS });
   for (const c of cookies) h.append("set-cookie", c);
   return new Response(null, { status: 302, headers: h });
 }
