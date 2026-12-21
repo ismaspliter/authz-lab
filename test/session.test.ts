@@ -22,7 +22,7 @@ async function sign(typ: string, payload: Record<string, unknown>) {
 }
 
 const me = (token: string) =>
-  worker.fetch(new Request("https://authz.example/api/me", { headers: { cookie: `authz_session=${token}` } }), env);
+  worker.fetch(new Request("https://authz.example/api/me", { headers: { cookie: `__Host-authz_session=${token}` } }), env);
 const claims = () => ({ iss: ISSUER, aud: "authz-lab", sub: "usr_ana", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600, amr: ["pwd", "mfa"] });
 
 test("un id_token válido abre sesión", async () => {
@@ -36,4 +36,20 @@ test("un código de autorización (typ authz-code) no sirve como sesión", async
 test("un token sin exp no sirve como sesión", async () => {
   const { exp, ...noExp } = claims();
   assert.equal((await me(await sign("JWT", noExp))).status, 401);
+});
+
+test("la cookie con el nombre antiguo (sin __Host-) ya no abre sesión", async () => {
+  const token = await sign("JWT", claims());
+  const res = await worker.fetch(new Request("https://authz.example/api/me", { headers: { cookie: `authz_session=${token}` } }), env);
+  assert.equal(res.status, 401);
+});
+
+test("/login fija la transacción en una cookie __Host- y las respuestas llevan HSTS", async () => {
+  const res = await worker.fetch(new Request("https://authz.example/login"), env);
+  assert.equal(res.status, 302);
+  const sc = res.headers.get("set-cookie") || "";
+  assert.match(sc, /^__Host-authz_tx=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Lax/);
+  assert.doesNotMatch(sc, /Domain=/i);
+  assert.match(res.headers.get("strict-transport-security") || "", /max-age=63072000/);
+  assert.match((await me("x.y.z")).headers.get("strict-transport-security") || "", /includeSubDomains/);
 });
