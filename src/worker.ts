@@ -111,19 +111,22 @@ async function verifyIdToken(env: Env, token: string, nonce?: string, trace?: Tr
   if (parts.length !== 3) return null;
   let header: { alg?: string; typ?: string };
   let claims: IdClaims;
+  let signature: Uint8Array;
   try {
     header = JSON.parse(dec.decode(b64urlDecode(parts[0])));
     claims = JSON.parse(dec.decode(b64urlDecode(parts[1])));
+    signature = b64urlDecode(parts[2]);
   } catch {
     return null;
   }
+  if (!header || !claims) return null;
   if (header.alg !== "ES256") return null;
   // El IAM Lab firma con la misma clave los códigos (typ "authz-code"), los access tokens
   // ("at+jwt") y los id_token ("JWT"). Un código de authz-lab tiene iss, aud y sub válidos:
   // sin esta comprobación se aceptaría como sesión.
   if (header.typ !== "JWT") return null;
   const { key } = await signingKey(env, trace);
-  const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64urlDecode(parts[2]), enc.encode(`${parts[0]}.${parts[1]}`));
+  const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, signature, enc.encode(`${parts[0]}.${parts[1]}`));
   if (!ok) {
     jwksCache = null; // la clave pudo rotar: se recargará en la próxima petición
     return null;
@@ -297,15 +300,19 @@ async function apiInner(req: Request, url: URL, env: Env, trace: Trace): Promise
     } catch {
       return json({ error: "invalid_request" }, 400);
     }
+    if (!body || typeof body !== "object") return json({ error: "invalid_request" }, 400);
     const resource = resourceById(body.resourceId ?? "");
     if (!resource || !ACTIONS[resource.kind].some((a) => a.id === body.action)) return json({ error: "invalid_request" }, 400);
+    // Un riesgo desconocido (p. ej. "critico" sin tilde) se rechaza: si se ignorase, el motor
+    // lo evaluaría como "bajo" y se saltaría L3, C1 y P4.
+    if (body.risk != null && !RISKS.includes(body.risk)) return json({ error: "invalid_request" }, 400);
     if (!principal)
       return json({ allowed: false, summary: "No estás en el directorio de la empresa: el IAM Lab sabe quién eres, pero aquí no tienes atributos.", dimensions: [] });
     const request: AuthzRequest = {
       principal,
       resource,
       action: body.action!,
-      params: { role: body.role, risk: RISKS.includes(body.risk as Risk) ? body.risk : undefined },
+      params: { role: body.role, risk: body.risk ?? undefined },
       context: contextFrom(claims, Boolean(body.managedDevice)),
     };
     return json({ request: { who: principal.name, action: body.action, resource: resource.name, params: request.params, context: request.context }, ...decide(request) });
