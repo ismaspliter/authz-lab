@@ -53,3 +53,22 @@ test("/login fija la transacción en una cookie __Host- y las respuestas llevan 
   assert.match(res.headers.get("strict-transport-security") || "", /max-age=63072000/);
   assert.match((await me("x.y.z")).headers.get("strict-transport-security") || "", /includeSubDomains/);
 });
+
+test("una cookie de sesión mal formada devuelve 401, no 500", async () => {
+  const [h, p] = (await sign("JWT", claims())).split(".");
+  assert.equal((await me(`${h}.${p}.%%%`)).status, 401);
+  const nul = b64url(enc.encode("null"));
+  assert.equal((await me(`${nul}.${p}.aa`)).status, 401);
+});
+
+test("/api/authorize rechaza riesgos desconocidos y cuerpos no válidos", async () => {
+  const token = await sign("JWT", claims());
+  const authorize = (body: unknown) =>
+    worker.fetch(new Request("https://authz.example/api/authorize", { method: "POST", body: JSON.stringify(body), headers: { cookie: `__Host-authz_session=${token}` } }), env);
+  const grant = (risk?: string) => authorize({ resourceId: "agt_soporte", action: "conceder_permisos", risk });
+  assert.equal((await grant("critico")).status, 400);
+  assert.equal((await authorize(null)).status, 400);
+  assert.equal((await (await grant("crítico")).json()).allowed, false);
+  assert.equal((await (await grant("bajo")).json()).allowed, true);
+  assert.equal((await grant()).status, 200);
+});
